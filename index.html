@@ -28,6 +28,7 @@
   .ok { width: 64px; height: 64px; border-radius: 50%; background: #325244; color: #F2EBE3; font-size: 34px; line-height: 64px; margin: 0 auto 12px; }
   h2 { font-size: 20px; margin: 0 0 6px; }
   audio { width: 100%; margin: 0 0 14px; }
+  .part { font-size: 13.5px; font-weight: 700; color: #325244; margin: 0 0 4px; text-align: left; }
   .tec { font-size: 11.5px; color: #A29D94; margin-top: 10px; word-break: break-word; }
 </style>
 </head>
@@ -46,81 +47,120 @@
           gravant: 'Grabando…', para: 'Parar', escolta: 'Escúchalo si quieres y envíalo.', envia: 'Enviar audio', repeteix: 'Borrar y grabar otra vez',
           enviant: 'Enviando… No cierres esta pestaña.', fet: '¡Audio enviado!', fetSub: 'Ya puedes cerrar esta pestaña y volver a la visita.', tanca: 'Cerrar', altre: 'Grabar otro audio',
           errMicro: 'No se ha podido usar el micrófono. Revisa que has dado permiso y vuelve a intentarlo.',
-          errEnv: 'No se ha podido enviar. Comprueba la conexión y vuelve a intentarlo.', gran: 'El audio es demasiado largo. Grábalo en trozos de menos de 20 minutos.',
-          limit: 'Se ha parado solo al llegar a 20 minutos.' },
+          errEnv: 'No se ha podido enviar. Comprueba la conexión y vuelve a intentarlo.',
+          errResta: 'Se ha cortado el envío. Lo que ya se ha enviado está guardado: pulsa «Enviar» para mandar el resto.',
+          parts: function (n) { return 'El audio es largo: se envía en ' + n + ' partes, una detrás de otra. No hace falta volver a grabar nada.'; },
+          part: function (i, n) { return 'Parte ' + i + ' de ' + n; }, resta: 'Enviar el resto',
+          enviantPart: function (i, n) { return 'Enviando parte ' + i + ' de ' + n + '… No cierres esta pestaña.'; },
+          limit: 'Se ha parado solo al llegar a 3 horas.' },
     ca: { tit: 'Àudio amb les teves notes', comenca: 'Comença a gravar', permis: 'El mòbil et demanarà permís per fer servir el micròfon: accepta\'l.',
           gravant: 'Gravant…', para: 'Para', escolta: 'Escolta\'l si vols i envia\'l.', envia: 'Envia l\'àudio', repeteix: 'Esborra\'l i torna a gravar',
           enviant: 'Enviant… No tanquis aquesta pestanya.', fet: 'Àudio enviat!', fetSub: 'Ja pots tancar aquesta pestanya i tornar a la visita.', tanca: 'Tanca', altre: 'Grava un altre àudio',
           errMicro: 'No s\'ha pogut fer servir el micròfon. Revisa que has donat permís i torna-ho a provar.',
-          errEnv: 'No s\'ha pogut enviar. Comprova la connexió i torna-ho a provar.', gran: 'L\'àudio és massa llarg. Grava\'l en trossos de menys de 20 minuts.',
-          limit: 'S\'ha parat sol en arribar a 20 minuts.' }
+          errEnv: 'No s\'ha pogut enviar. Comprova la connexió i torna-ho a provar.',
+          errResta: 'S\'ha tallat l\'enviament. El que ja s\'ha enviat està desat: prem «Envia» per enviar la resta.',
+          parts: function (n) { return 'L\'àudio és llarg: s\'envia en ' + n + ' parts, una darrere l\'altra. No cal tornar a gravar res.'; },
+          part: function (i, n) { return 'Part ' + i + ' de ' + n; }, resta: 'Envia la resta',
+          enviantPart: function (i, n) { return 'Enviant la part ' + i + ' de ' + n + '… No tanquis aquesta pestanya.'; },
+          limit: 'S\'ha parat sol en arribar a 3 hores.' }
   };
   var T = TX[C.idioma === 'ca' ? 'ca' : 'es'];
   document.documentElement.lang = C.idioma === 'ca' ? 'ca' : 'es';
   document.getElementById('tit').textContent = T.tit;
   document.getElementById('sub').textContent = C.contracte || '';
-  var MAX = 20 * 1024 * 1024, MAX_MS = 20 * 60000;
-  var E = { pas: 'inici', rec: null, flux: null, trossos: [], inici: 0, rellotge: null, blob: null, url: '', err: '', tec: '', avis: '' };
+  // Un àudio llarg es talla sol en parts mentre es grava (cada 10 minuts o 8 MB): així cap part és massa gran per enviar.
+  var PART_MS = 10 * 60000, PART_BYTES = 8 * 1024 * 1024, MAX_MS = 3 * 60 * 60000;
+  var E = { pas: 'inici', rec: null, flux: null, parts: [], inici: 0, iniciPart: 0, midaPart: 0, acabant: false, rotant: false, rellotge: null, tipus: '', err: '', tec: '', avis: '', progres: '' };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  function temps() { var s = Math.floor((Date.now() - E.inici) / 1000); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
+  function temps() { var s = Math.floor((Date.now() - E.inici) / 1000), m = Math.floor(s / 60); return (m >= 60 ? Math.floor(m / 60) + ':' + ('0' + (m % 60)).slice(-2) : m) + ':' + ('0' + (s % 60)).slice(-2); }
   function atura() { if (E.flux) { E.flux.getTracks().forEach(function (t) { t.stop(); }); E.flux = null; } if (E.rellotge) { clearInterval(E.rellotge); E.rellotge = null; } }
+  function algunEnviat() { return E.parts.some(function (p) { return p.enviat; }); }
   function pinta() {
     var h = '';
     if (E.pas === 'inici') h = '<button class="verd" id="b-comenca">' + T.comenca + '</button><p class="nota">' + T.permis + '</p>';
     else if (E.pas === 'gravant') h = '<div class="temps"><span class="punt"></span><span id="temps">' + temps() + '</span></div><button class="vermell" id="b-para">' + T.para + '</button><p class="nota">' + T.gravant + '</p>';
-    else if (E.pas === 'revisa' || E.pas === 'enviant') h = '<audio controls src="' + E.url + '"></audio>' +
-      '<button class="verd" id="b-envia"' + (E.pas === 'enviant' ? ' disabled' : '') + '>' + (E.pas === 'enviant' ? T.enviant : T.envia) + '</button>' +
-      '<button class="clar" id="b-repeteix"' + (E.pas === 'enviant' ? ' disabled' : '') + '>' + T.repeteix + '</button>' +
-      (E.pas === 'revisa' ? '<p class="nota">' + (E.avis || T.escolta) + '</p>' : '');
+    else if (E.pas === 'revisa' || E.pas === 'enviant') {
+      var n = E.parts.length, env = E.pas === 'enviant';
+      if (n > 1) h += '<p class="nota" style="margin:0 0 14px">' + T.parts(n) + '</p>';
+      E.parts.forEach(function (p, i) { h += (n > 1 ? '<p class="part">' + T.part(i + 1, n) + (p.enviat ? ' ✓' : '') + '</p>' : '') + '<audio controls src="' + p.url + '"></audio>'; });
+      h += '<button class="verd" id="b-envia"' + (env ? ' disabled' : '') + '>' + (env ? E.progres : (algunEnviat() ? T.resta : T.envia)) + '</button>';
+      if (!algunEnviat()) h += '<button class="clar" id="b-repeteix"' + (env ? ' disabled' : '') + '>' + T.repeteix + '</button>';
+      if (!env && (E.avis || n === 1)) h += '<p class="nota">' + (E.avis || T.escolta) + '</p>';
+    }
     else if (E.pas === 'fet') h = '<div class="ok">✓</div><h2>' + T.fet + '</h2><p class="nota" style="margin-top:0">' + T.fetSub + '</p>' +
       '<button class="verd" id="b-tanca" style="margin-top:16px">' + T.tanca + '</button><button class="clar" id="b-altre">' + T.altre + '</button>';
     if (E.err) h += '<p class="err" id="err">' + esc(E.err) + '</p>' + (E.tec ? '<p class="tec">' + esc(E.tec) + '</p>' : '');
     document.getElementById('cos').innerHTML = h;
     function on(id, fn) { var n = document.getElementById(id); if (n) n.onclick = fn; }
-    on('b-comenca', comenca); on('b-para', function () { try { E.rec.stop(); } catch (e) { atura(); E.pas = 'inici'; pinta(); } });
+    on('b-comenca', comenca); on('b-para', acaba);
     on('b-envia', envia); on('b-repeteix', reinicia); on('b-altre', reinicia);
     on('b-tanca', function () { window.close(); });
   }
-  function reinicia() { if (E.url) URL.revokeObjectURL(E.url); E.blob = null; E.url = ''; E.err = ''; E.tec = ''; E.avis = ''; E.pas = 'inici'; pinta(); }
+  function reinicia() { E.parts.forEach(function (p) { URL.revokeObjectURL(p.url); }); E.parts = []; E.err = ''; E.tec = ''; E.avis = ''; E.pas = 'inici'; pinta(); }
+  function aRevisar() { atura(); E.rotant = false; E.pas = E.parts.length ? 'revisa' : 'inici'; pinta(); }
+  // Engega un tros nou de gravació sobre el mateix micròfon. Cada tros és un fitxer d'àudio sencer, que s'escolta sol.
+  function novaPart() {
+    var op = { audioBitsPerSecond: 48000 }; if (E.tipus) op.mimeType = E.tipus;
+    var trossos = [], rec = new MediaRecorder(E.flux, op);
+    rec.ondataavailable = function (e) { if (e.data && e.data.size) { trossos.push(e.data); E.midaPart += e.data.size; } };
+    rec.onstop = function () {
+      var b = new Blob(trossos, { type: (rec.mimeType || E.tipus || 'audio/webm').split(';')[0] });
+      if (b.size) E.parts.push({ blob: b, url: URL.createObjectURL(b), enviat: false });
+      if (E.acabant) { aRevisar(); return; }
+      try { novaPart(); E.rotant = false; } catch (e) { E.acabant = true; aRevisar(); }
+    };
+    E.rec = rec; E.midaPart = 0; E.iniciPart = Date.now(); rec.start(1000);
+  }
+  function acaba() {
+    E.acabant = true;
+    if (E.rotant) return;                       // s'està tancant un tros: en acabar ja anirà a revisar
+    try { E.rec.stop(); } catch (e) { aRevisar(); }
+  }
   function comenca() {
-    E.err = ''; E.tec = '';
+    E.err = ''; E.tec = ''; E.avis = '';
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) { E.err = T.errMicro; E.tec = 'sense MediaRecorder'; pinta(); return; }
     navigator.mediaDevices.getUserMedia({ audio: true }).then(function (flux) {
-      var tipus = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].filter(function (x) { return MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(x); })[0];
-      var op = { audioBitsPerSecond: 48000 }; if (tipus) op.mimeType = tipus;
-      E.flux = flux; E.trossos = []; E.rec = new MediaRecorder(flux, op);
-      E.rec.ondataavailable = function (e) { if (e.data && e.data.size) E.trossos.push(e.data); };
-      E.rec.onstop = function () {
-        atura();
-        E.blob = new Blob(E.trossos, { type: (E.rec.mimeType || tipus || 'audio/webm').split(';')[0] });
-        E.url = URL.createObjectURL(E.blob); E.pas = 'revisa'; pinta();
-      };
-      E.rec.start(1000); E.inici = Date.now(); E.pas = 'gravant'; pinta();
+      E.tipus = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].filter(function (x) { return MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(x); })[0] || '';
+      E.flux = flux; E.parts = []; E.acabant = false; E.rotant = false; E.inici = Date.now();
+      novaPart(); E.pas = 'gravant'; pinta();
       E.rellotge = setInterval(function () {
         var n = document.getElementById('temps'); if (n) n.textContent = temps();
-        if (Date.now() - E.inici > MAX_MS) { E.avis = T.limit; try { E.rec.stop(); } catch (e) {} }
+        if (E.acabant || E.rotant) return;
+        if (Date.now() - E.inici > MAX_MS) { E.avis = T.limit; acaba(); }
+        else if (Date.now() - E.iniciPart > PART_MS || E.midaPart > PART_BYTES) { E.rotant = true; try { E.rec.stop(); } catch (e) { E.rotant = false; } }
       }, 500);
-    }).catch(function (e) { E.err = T.errMicro; E.tec = (e && e.name) || String(e); pinta(); });
+    }).catch(function (e) { atura(); E.err = T.errMicro; E.tec = (e && e.name) || String(e); pinta(); });
   }
+  // Envia les parts que falten, una darrere l'altra i en ordre. Si es talla, les ja enviades no es tornen a enviar.
   function envia() {
-    if (!E.blob) return;
-    if (E.blob.size > MAX) { E.err = T.gran; pinta(); return; }
-    E.err = ''; E.tec = ''; E.pas = 'enviant'; pinta();
-    var fr = new FileReader();
-    fr.onerror = function () { E.pas = 'revisa'; E.err = T.errEnv; pinta(); };
-    fr.onload = function () {
-      var b64 = String(fr.result).split(',')[1] || '';
-      fetch(C.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                     body: JSON.stringify({ accio: 'pujaAudio', token: C.token, mime: E.blob.type || 'audio/mp4', b64: b64 }) })
-        .then(function (r) { return r.json(); })
-        .then(function (d) {
-          if (!d || !d.ok) throw new Error((d && d.error) || 'resposta');
-          E.pas = 'fet'; pinta();
-          try { if (window.opener) window.opener.postMessage({ bruixa: 'audio', compta: d.compta }, '*'); } catch (e) {}
-        })
-        .catch(function (e) { E.pas = 'revisa'; E.err = T.errEnv; E.tec = String(e && e.message || e); pinta(); });
-    };
-    fr.readAsDataURL(E.blob);
+    if (E.pas === 'enviant' || !E.parts.length) return;
+    E.err = ''; E.tec = ''; E.pas = 'enviant';
+    var total = E.parts.length, compta = null;
+    function falla(tec) { E.pas = 'revisa'; E.err = algunEnviat() ? T.errResta : T.errEnv; E.tec = tec; pinta(); }
+    (function seguent() {
+      var i = -1; E.parts.some(function (p, k) { if (!p.enviat) { i = k; return true; } return false; });
+      if (i < 0) {
+        E.pas = 'fet'; pinta();
+        try { if (window.opener && compta) window.opener.postMessage({ bruixa: 'audio', compta: compta }, '*'); } catch (e) {}
+        return;
+      }
+      var p = E.parts[i];
+      E.progres = total > 1 ? T.enviantPart(i + 1, total) : T.enviant; pinta();
+      var fr = new FileReader();
+      fr.onerror = function () { falla('lectura'); };
+      fr.onload = function () {
+        var b64 = String(fr.result).split(',')[1] || '';
+        fetch(C.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                       body: JSON.stringify({ accio: 'pujaAudio', token: C.token, mime: p.blob.type || 'audio/mp4', b64: b64, ultim: i === total - 1, parts: total }) })
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            if (!d || !d.ok) throw new Error((d && d.error) || 'resposta');
+            p.enviat = true; compta = d.compta; seguent();
+          })
+          .catch(function (e) { falla(String(e && e.message || e)); });
+      };
+      fr.readAsDataURL(p.blob);
+    })();
   }
   window.addEventListener('beforeunload', function (e) { if (E.pas === 'gravant' || E.pas === 'enviant') { e.preventDefault(); e.returnValue = ''; } });
   if (!C.token || !C.url) {
