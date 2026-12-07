@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La Bruixa · Audio</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; min-height: 100%; }
+  body { background: #F2EBE3; color: #26302B; font-family: Montserrat, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 16px; line-height: 1.45; }
+  .cap { background: #325244; color: #F2EBE3; padding: 22px 20px 26px; }
+  .cap h1 { font-size: 22px; margin: 0 0 4px; }
+  .cap p { margin: 0; font-size: 14.5px; opacity: .9; }
+  .cos { max-width: 480px; margin: 0 auto; padding: 18px 16px 40px; }
+  .targeta { background: #fff; border-radius: 18px; padding: 22px 18px; box-shadow: 0 6px 20px rgba(50,82,68,.10); text-align: center; }
+  button { display: block; width: 100%; border-radius: 14px; border: 0; font-family: inherit; font-size: 17px; font-weight: 700; padding: 16px; cursor: pointer; }
+  button:disabled { opacity: .55; }
+  .verd { background: #325244; color: #F2EBE3; }
+  .vermell { background: #8A2323; color: #fff; }
+  .clar { background: #F2EBE3; color: #325244; margin-top: 10px; }
+  .temps { font-size: 46px; font-weight: 700; margin: 6px 0 16px; font-variant-numeric: tabular-nums; }
+  .punt { display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: #8A2323; margin-right: 12px; vertical-align: 6px; animation: batec 1s infinite; }
+  @keyframes batec { 50% { opacity: .25; } }
+  .nota { font-size: 14px; color: #6B6A64; margin: 14px 0 0; }
+  .err { color: #8A2323; font-size: 14.5px; margin: 14px 0 0; }
+  .ok { width: 64px; height: 64px; border-radius: 50%; background: #325244; color: #F2EBE3; font-size: 34px; line-height: 64px; margin: 0 auto 12px; }
+  h2 { font-size: 20px; margin: 0 0 6px; }
+  audio { width: 100%; margin: 0 0 14px; }
+  .tec { font-size: 11.5px; color: #A29D94; margin-top: 10px; word-break: break-word; }
+</style>
+</head>
+<body>
+<div class="cap"><h1 id="tit"></h1><p id="sub"></p></div>
+<div class="cos"><div class="targeta" id="cos"></div></div>
+<script>
+  var C = (function () {
+    // Les dades van darrere del # de l'adreça: no viatgen a GitHub ni queden en cap registre del servidor.
+    var p = {}; location.hash.replace(/^#/, '').split('&').forEach(function (x) { var i = x.indexOf('='); if (i > 0) { try { p[x.slice(0, i)] = decodeURIComponent(x.slice(i + 1)); } catch (e) {} } });
+    var a = /^[A-Za-z0-9_-]{20,120}$/.test(p.a || '') ? p.a : '', tk = /^[A-Za-z0-9_-]{16,64}$/.test(p.t || '') ? p.t : '';
+    return { token: tk, url: a ? 'https://script.google.com/macros/s/' + a + '/exec' : '', idioma: p.l === 'ca' ? 'ca' : 'es', contracte: String(p.c || '').slice(0, 120) };
+  })();
+  var TX = {
+    es: { tit: 'Audio con tus notas', comenca: 'Empezar a grabar', permis: 'El móvil te pedirá permiso para usar el micrófono: acéptalo.',
+          gravant: 'Grabando…', para: 'Parar', escolta: 'Escúchalo si quieres y envíalo.', envia: 'Enviar audio', repeteix: 'Borrar y grabar otra vez',
+          enviant: 'Enviando… No cierres esta pestaña.', fet: '¡Audio enviado!', fetSub: 'Ya puedes cerrar esta pestaña y volver a la visita.', tanca: 'Cerrar', altre: 'Grabar otro audio',
+          errMicro: 'No se ha podido usar el micrófono. Revisa que has dado permiso y vuelve a intentarlo.',
+          errEnv: 'No se ha podido enviar. Comprueba la conexión y vuelve a intentarlo.', gran: 'El audio es demasiado largo. Grábalo en trozos de menos de 20 minutos.',
+          limit: 'Se ha parado solo al llegar a 20 minutos.' },
+    ca: { tit: 'Àudio amb les teves notes', comenca: 'Comença a gravar', permis: 'El mòbil et demanarà permís per fer servir el micròfon: accepta\'l.',
+          gravant: 'Gravant…', para: 'Para', escolta: 'Escolta\'l si vols i envia\'l.', envia: 'Envia l\'àudio', repeteix: 'Esborra\'l i torna a gravar',
+          enviant: 'Enviant… No tanquis aquesta pestanya.', fet: 'Àudio enviat!', fetSub: 'Ja pots tancar aquesta pestanya i tornar a la visita.', tanca: 'Tanca', altre: 'Grava un altre àudio',
+          errMicro: 'No s\'ha pogut fer servir el micròfon. Revisa que has donat permís i torna-ho a provar.',
+          errEnv: 'No s\'ha pogut enviar. Comprova la connexió i torna-ho a provar.', gran: 'L\'àudio és massa llarg. Grava\'l en trossos de menys de 20 minuts.',
+          limit: 'S\'ha parat sol en arribar a 20 minuts.' }
+  };
+  var T = TX[C.idioma === 'ca' ? 'ca' : 'es'];
+  document.documentElement.lang = C.idioma === 'ca' ? 'ca' : 'es';
+  document.getElementById('tit').textContent = T.tit;
+  document.getElementById('sub').textContent = C.contracte || '';
+  var MAX = 20 * 1024 * 1024, MAX_MS = 20 * 60000;
+  var E = { pas: 'inici', rec: null, flux: null, trossos: [], inici: 0, rellotge: null, blob: null, url: '', err: '', tec: '', avis: '' };
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function temps() { var s = Math.floor((Date.now() - E.inici) / 1000); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
+  function atura() { if (E.flux) { E.flux.getTracks().forEach(function (t) { t.stop(); }); E.flux = null; } if (E.rellotge) { clearInterval(E.rellotge); E.rellotge = null; } }
+  function pinta() {
+    var h = '';
+    if (E.pas === 'inici') h = '<button class="verd" id="b-comenca">' + T.comenca + '</button><p class="nota">' + T.permis + '</p>';
+    else if (E.pas === 'gravant') h = '<div class="temps"><span class="punt"></span><span id="temps">' + temps() + '</span></div><button class="vermell" id="b-para">' + T.para + '</button><p class="nota">' + T.gravant + '</p>';
+    else if (E.pas === 'revisa' || E.pas === 'enviant') h = '<audio controls src="' + E.url + '"></audio>' +
+      '<button class="verd" id="b-envia"' + (E.pas === 'enviant' ? ' disabled' : '') + '>' + (E.pas === 'enviant' ? T.enviant : T.envia) + '</button>' +
+      '<button class="clar" id="b-repeteix"' + (E.pas === 'enviant' ? ' disabled' : '') + '>' + T.repeteix + '</button>' +
+      (E.pas === 'revisa' ? '<p class="nota">' + (E.avis || T.escolta) + '</p>' : '');
+    else if (E.pas === 'fet') h = '<div class="ok">✓</div><h2>' + T.fet + '</h2><p class="nota" style="margin-top:0">' + T.fetSub + '</p>' +
+      '<button class="verd" id="b-tanca" style="margin-top:16px">' + T.tanca + '</button><button class="clar" id="b-altre">' + T.altre + '</button>';
+    if (E.err) h += '<p class="err" id="err">' + esc(E.err) + '</p>' + (E.tec ? '<p class="tec">' + esc(E.tec) + '</p>' : '');
+    document.getElementById('cos').innerHTML = h;
+    function on(id, fn) { var n = document.getElementById(id); if (n) n.onclick = fn; }
+    on('b-comenca', comenca); on('b-para', function () { try { E.rec.stop(); } catch (e) { atura(); E.pas = 'inici'; pinta(); } });
+    on('b-envia', envia); on('b-repeteix', reinicia); on('b-altre', reinicia);
+    on('b-tanca', function () { window.close(); });
+  }
+  function reinicia() { if (E.url) URL.revokeObjectURL(E.url); E.blob = null; E.url = ''; E.err = ''; E.tec = ''; E.avis = ''; E.pas = 'inici'; pinta(); }
+  function comenca() {
+    E.err = ''; E.tec = '';
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) { E.err = T.errMicro; E.tec = 'sense MediaRecorder'; pinta(); return; }
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (flux) {
+      var tipus = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].filter(function (x) { return MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(x); })[0];
+      var op = { audioBitsPerSecond: 48000 }; if (tipus) op.mimeType = tipus;
+      E.flux = flux; E.trossos = []; E.rec = new MediaRecorder(flux, op);
+      E.rec.ondataavailable = function (e) { if (e.data && e.data.size) E.trossos.push(e.data); };
+      E.rec.onstop = function () {
+        atura();
+        E.blob = new Blob(E.trossos, { type: (E.rec.mimeType || tipus || 'audio/webm').split(';')[0] });
+        E.url = URL.createObjectURL(E.blob); E.pas = 'revisa'; pinta();
+      };
+      E.rec.start(1000); E.inici = Date.now(); E.pas = 'gravant'; pinta();
+      E.rellotge = setInterval(function () {
+        var n = document.getElementById('temps'); if (n) n.textContent = temps();
+        if (Date.now() - E.inici > MAX_MS) { E.avis = T.limit; try { E.rec.stop(); } catch (e) {} }
+      }, 500);
+    }).catch(function (e) { E.err = T.errMicro; E.tec = (e && e.name) || String(e); pinta(); });
+  }
+  function envia() {
+    if (!E.blob) return;
+    if (E.blob.size > MAX) { E.err = T.gran; pinta(); return; }
+    E.err = ''; E.tec = ''; E.pas = 'enviant'; pinta();
+    var fr = new FileReader();
+    fr.onerror = function () { E.pas = 'revisa'; E.err = T.errEnv; pinta(); };
+    fr.onload = function () {
+      var b64 = String(fr.result).split(',')[1] || '';
+      fetch(C.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                     body: JSON.stringify({ accio: 'pujaAudio', token: C.token, mime: E.blob.type || 'audio/mp4', b64: b64 }) })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (!d || !d.ok) throw new Error((d && d.error) || 'resposta');
+          E.pas = 'fet'; pinta();
+          try { if (window.opener) window.opener.postMessage({ bruixa: 'audio', compta: d.compta }, '*'); } catch (e) {}
+        })
+        .catch(function (e) { E.pas = 'revisa'; E.err = T.errEnv; E.tec = String(e && e.message || e); pinta(); });
+    };
+    fr.readAsDataURL(E.blob);
+  }
+  window.addEventListener('beforeunload', function (e) { if (E.pas === 'gravant' || E.pas === 'enviant') { e.preventDefault(); e.returnValue = ''; } });
+  if (!C.token || !C.url) {
+    document.getElementById('cos').innerHTML = '<p class="nota" style="margin:0">Abre esta página desde el enlace de tu visita.<br><br>Obre aquesta pàgina des de l\'enllaç de la teva visita.</p>';
+  } else pinta();
+</script>
+</body>
+</html>
